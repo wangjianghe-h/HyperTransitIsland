@@ -384,5 +384,7 @@ internal object AmapTransitShowcase {
             .put("on_station", onObj)
             .put("off_station", offObj)
             .put("via_st_list", viaArr)
+            // This fixture supplies the complete intermediate-stop list, even when empty.
+            .put("rearStopsKnown", true)
     }
 }

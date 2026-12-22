@@ -104,6 +104,39 @@ class AmapTransitRearTest {
         assertEquals(5000, half.getJSONObject("track").getInt("basisPoints"))
     }
 
+    @Test fun showcasePublishesItsRealSyntheticItinerary() {
+        // Use the same public showcase sequence, entities and zero-based indices as the phone.
+        data class Sample(val index: Int, val label: String, val percent: Int, val active: Int,
+                          val transfer: Int, val within: Int, val first: Int = 6, val second: Int = 5)
+        val samples = listOf(
+            Sample(5, "06 ", 14, 0, 0, 2500),
+            Sample(6, "07 ", 46, 0, 0, 8500),
+            Sample(7, "08 ", 95, 1, 0, 8800),
+            Sample(8, "09a ", 55, 0, 1, 10000),
+            Sample(9, "09b ", 45, 0, 1, 10000, first = 5, second = 6),
+        )
+        for (s in samples) {
+            val step = AmapTransitShowcase.steps[s.index]
+            assertTrue(step.label, step.label.startsWith(s.label))
+            val raw = JSONObject(step.entity)
+            val rear = render(raw).first
+            val track = rear.getJSONObject("track")
+            assertEquals(step.label, s.percent.toString(), rear.getString("progress"))
+            assertEquals(step.label, s.first, track.getJSONObject("first").getInt("stops"))
+            assertEquals(step.label, s.second, track.getJSONObject("second").getInt("stops"))
+            assertEquals(step.label, s.active, track.getInt("active"))
+            assertEquals(step.label, s.transfer, track.getInt("transfer"))
+            assertEquals(step.label, s.within, track.getInt("basisPoints"))
+            // A non-empty via_st_list alone is not evidence a real external list is complete.
+            val legs = raw.getJSONArray("naviInfo")
+            for (i in 0 until legs.length()) legs.getJSONObject(i).remove("rearStopsKnown")
+            val unmarked = render(raw).first
+            assertFalse(step.label, unmarked.has("track"))
+            assertEquals(step.label, "-1", unmarked.getString("progress"))
+            assertEquals(rear.getString("header"), unmarked.getString("header"))
+        }
+    }
+
     @Test fun endpointsAndMissingTelemetryAreNotDrawingCoordinates() {
         val legs = JSONArray().put(leg(1, "2", "3号线", true).put("remainStations", 1))
         fun renderAt(pct: Double? = null, count: Any? = null) = render(payload(legs, pct = pct, observed = count))
