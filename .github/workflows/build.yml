@@ -32,7 +32,11 @@ jobs:
         if: github.event_name == 'pull_request'
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Build and verify signed APK
+      - name: Assemble unsigned release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: ./gradlew assembleRelease -PhtiUnsigned=true --no-daemon
+
+      - name: Sign and verify APK
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}

@@ -48,8 +48,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
+            // CI signs the final APK in a separate step, with no secrets passed to Gradle.
+            signingConfig = if (project.findProperty("htiUnsigned") == "true") null
+                else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             ndk { abiFilters += "arm64-v8a" }
         }
     }
