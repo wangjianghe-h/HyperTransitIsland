@@ -1,0 +1,24 @@
+name: Rear candidate / unit tests and unsigned build
+on:
+  push:
+    branches: ['fix/rear-progress-boundaries']
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'wangjianghe-h/HyperTransitIsland' && github.ref == 'refs/heads/fix/rear-progress-boundaries'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Assemble unsigned release without publishing
+        run: ./gradlew assembleRelease -PhtiUnsigned=true --no-daemon

@@ -1,5 +1,6 @@
 package io.github.amadeusssssss.hypertransit.transit
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -8,34 +9,118 @@ class AmapTransitRearTest {
     private fun details(kind: String, m: AmapTransitFocus.Model): JSONObject {
         val p = JSONObject().put("ticker", "unchanged")
         val c = AmapTransitCard.Card().also { it.kind = kind }
-        AmapTransitRear.attach(p, c, m)
+        AmapTransitRear.attach(p, c, m, null)
         assertEquals("unchanged", p.getString("ticker"))
         return p.getJSONObject("htiRear")
     }
 
-    @Test fun preciseTransferTrack() {
-        val legs = listOf(AmapTransitFocus.TrackSegment("102路", 0xff246bff.toInt(), 6, true),
-            AmapTransitFocus.TrackSegment("2号线", 0xff0065b3.toInt(), 5, false))
-        fun route(done: Float, transfer: Boolean = false) =
-            details(if (transfer) "transfer" else "riding", AmapTransitFocus.Model(
-                track = AmapTransitFocus.TrackSpec(legs, done, transfer)))
-        val d = route(5.1f)
+    private fun leg(stops: Int, type: String, name: String, current: Boolean) = JSONObject()
+        .put("transportType", type).put("lineName", name).put("isCurrent", current)
+        .put("lineBgColor", "#0065B3")
+        .put("via_st_list", JSONArray().apply {
+            repeat(stops - 1) { put(JSONObject().put("name", "中间站")) }
+        })
+
+    private fun payload(legs: JSONArray, kind: String = "3", pct: Double? = null,
+                        observed: Any? = null) = JSONObject()
+        .put("status", kind).put("naviInfo", legs).apply {
+            if (pct != null) put("legPercent", pct)
+            if (observed != null) put("rearObservedRemain", observed)
+        }
+
+    private fun render(raw: JSONObject): Pair<JSONObject, String> {
+        val t = AmapTransitCard.Trip.parse(raw)
+        val c = requireNotNull(AmapTransitCard.of(t))
+        val model = requireNotNull(AmapTransitFocus.modelOf(t, c))
+        val p = JSONObject().put("ticker", "unchanged")
+        AmapTransitRear.attach(p, c, model, t)
+        assertEquals("unchanged", p.getString("ticker"))
+        return p.getJSONObject("htiRear") to AmapTransitRear.progressKey(t, model.track)
+    }
+
+    @Test fun entityPropagatesOnlyCorroboratedCounts() {
+        val caps = JSONArray().put(JSONObject().put("capsuleType", "2").put("text", "3号线"))
+        val plan = JSONObject().put("segmentlist", JSONArray().put(JSONObject()
+            .put("bus_key_name", "3号线").put("bustype", "2")
+            .put("via_st_list", JSONArray().put(JSONObject().put("name", "中间站")))))
+        fun build(live: AmapTransitEntity.Live?) = AmapTransitEntity.build(
+            plan, caps, null, 0, "3", live, null, "", "", "test")
+        assertTrue(AmapTransitEntity.fits(plan, caps))
+        assertEquals(2, build(null).getJSONArray("naviInfo").getJSONObject(0).getInt("remainStations"))
+        assertEquals("-1", render(build(null)).first.getString("progress"))
+        assertEquals("-1", render(build(AmapTransitEntity.Live(2, -1.0, "", JSONArray()))).first.getString("progress"))
+        val live = AmapTransitEntity.Live(1, -1.0, "", JSONArray(), 1)
+        assertEquals("50", render(build(live)).first.getString("progress"))
+    }
+
+    @Test fun endpointsAndMissingTelemetryAreNotDrawingCoordinates() {
+        val legs = JSONArray().put(leg(1, "2", "3号线", true).put("remainStations", 1))
+        fun renderAt(pct: Double? = null, count: Any? = null) = render(payload(legs, pct = pct, observed = count))
+        val missing = renderAt()
+        assertEquals("-1", missing.first.getString("progress")) // plan inserted remainStations=1
+        assertEquals("0", renderAt(0.0).first.getString("progress"))
+        assertEquals("100", renderAt(1.0).first.getString("progress"))
+        assertEquals("50", renderAt(0.5).first.getString("progress"))
+        assertNotEquals(missing.second, renderAt(0.0).second)
+        assertNotEquals(renderAt(0.999).second, renderAt(1.0).second)
+        for (bad in listOf(-1, 2, "", "0", 0.5, JSONObject.NULL))
+            assertEquals("-1", renderAt(-1.0, bad).first.getString("progress"))
+        assertEquals("100", renderAt(1.1, 0).first.getString("progress"))
+        assertEquals("0", renderAt(count = 1).first.getString("progress"))
+        assertEquals("50", renderAt(0.5, 0).first.getString("progress")) // live ratio wins
+    }
+
+    @Test fun preciseTransferTrackFromTrip() {
+        fun route(second: Boolean, status: String = "3", pct: Double? = null, count: Int? = null): JSONObject {
+            val legs = JSONArray().put(leg(6, "1", "102路", !second))
+                .put(leg(1, "0", "", false))
+                .put(leg(5, "2", "2号线", second))
+            return render(payload(legs, status, pct, count)).first
+        }
+        val d = route(false, pct = 0.85)
+        assertTrue(d.get("progress") is String)
         assertEquals("102路 → 2号线", d.getString("header"))
         assertEquals("46", d.getString("progress"))
         val track = d.getJSONObject("track")
+        assertTrue(track.get("basisPoints") is Number)
         assertEquals(8500, track.getInt("basisPoints"))
         assertEquals(0, track.getInt("active"))
         assertEquals(6, track.getJSONObject("first").getInt("stops"))
         assertEquals(1, track.getJSONObject("first").getInt("bus"))
         assertEquals(5, track.getJSONObject("second").getInt("stops"))
-        assertEquals("#0065B3", track.getJSONObject("second").getString("color"))
-        val junction = route(6f, true).getJSONObject("track")
+        assertTrue(track.getJSONObject("second").getString("color").matches(Regex("#[0-9A-F]{6}")))
+        val junction = route(false, "6").getJSONObject("track")
         assertEquals(1, junction.getInt("transfer"))
+        assertEquals(0, junction.getInt("active"))
         assertEquals(10000, junction.getInt("basisPoints"))
-        val after = route(10.4f).getJSONObject("track")
-        assertEquals(1, after.getInt("active"))
-        assertEquals(8800, after.getInt("basisPoints"))
-        assertEquals(10000, route(12f).getJSONObject("track").getInt("basisPoints"))
+        val endFirst = route(false, pct = 1.0)
+        val startSecond = route(true, pct = 0.0)
+        assertEquals("55", endFirst.getString("progress"))
+        assertEquals("55", startSecond.getString("progress"))
+        assertEquals(0, endFirst.getJSONObject("track").getInt("active"))
+        assertEquals(1, startSecond.getJSONObject("track").getInt("active"))
+        assertEquals(0, startSecond.getJSONObject("track").getInt("basisPoints"))
+        assertEquals(8800, route(true, pct = 0.88).getJSONObject("track").getInt("basisPoints"))
+        assertEquals("100", route(true, pct = 1.0).getString("progress"))
+        assertEquals(6000, route(true, count = 2).getJSONObject("track").getInt("basisPoints"))
+        val absent = route(true)
+        assertFalse(absent.has("track"))
+        assertEquals("102路 → 2号线", absent.getString("header"))
+        assertEquals("-1", absent.getString("progress"))
+    }
+
+    @Test fun anonymousLegsKeepTheirWeightAndHaveReadableLabels() {
+        val legs = JSONArray().put(leg(2, "1", "  ", true))
+            .put(leg(3, "2", "", false).put("lineName", JSONObject.NULL))
+        val result = render(payload(legs, pct = 1.0)).first
+        assertEquals("公交 → 地铁", result.getString("header"))
+        assertEquals("40", result.getString("progress"))
+        assertEquals("地铁", result.getJSONObject("track").getJSONObject("second").getString("name"))
+        legs.put(leg(1, "1", "18路", false))
+        val three = render(payload(legs, pct = 1.0)).first
+        assertEquals("公交 → 地铁 → 18路", three.getString("header"))
+        assertEquals("33", three.getString("progress"))
+        assertFalse(three.has("track"))
     }
 
     @Test fun multiBus() {
@@ -57,7 +142,7 @@ class AmapTransitRearTest {
         assertEquals("", d.getString("nextLine"))
         assertEquals("候车中", details("waiting", AmapTransitFocus.Model()).getString("main"))
         val param = JSONObject()
-        AmapTransitRear.attach(param, AmapTransitCard.Card(), null)
+        AmapTransitRear.attach(param, AmapTransitCard.Card(), null, null)
         assertFalse(param.has("htiRear"))
     }
 
@@ -69,7 +154,7 @@ class AmapTransitRearTest {
                 listOf(AmapTransitFocus.TrackSegment("3号线", 0, 4, false)), 2f, false)))
         assertEquals("步行至 8号线 东门站", d.getString("description"))
         assertEquals("左侧开门", d.getString("note"))
-        assertEquals("50", d.getString("progress"))
+        assertEquals("-1", d.getString("progress"))
         assertFalse(d.has("track"))
         assertEquals("danger", details("off_route", AmapTransitFocus.Model(contentDanger = true)).getString("warning"))
     }

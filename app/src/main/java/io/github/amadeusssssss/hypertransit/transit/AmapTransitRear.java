@@ -7,31 +7,82 @@ import org.json.JSONObject;
 final class AmapTransitRear {
     private AmapTransitRear() {}
 
+    private static String label(AmapTransitFocus.TrackSegment s) {
+        String name = s.getShortName().trim();
+        return name.isEmpty() || "null".equalsIgnoreCase(name) ? (s.isBus() ? "公交" : "地铁") : name;
+    }
+
     private static JSONObject leg(AmapTransitFocus.TrackSegment s) throws JSONException {
         return new JSONObject()
-                .put("name", s.getShortName())
+                .put("name", label(s))
                 .put("stops", s.getStops())
                 .put("bus", s.isBus() ? 1 : 0)
                 .put("color", String.format(java.util.Locale.ROOT, "#%06X", s.getColor() & 0xffffff));
     }
 
-    // Keep the original header and progress for older templates. Only the two-leg
-    // layout needs this extra data. Progress within the active leg is in basis points.
-    private static JSONObject twoLegTrack(AmapTransitFocus.TrackSpec track) throws JSONException {
-        if (track == null || track.getSegments().size() != 2) return null;
-        AmapTransitFocus.TrackSegment a = track.getSegments().get(0);
-        AmapTransitFocus.TrackSegment b = track.getSegments().get(1);
-        float done = track.getDoneStops();
-        if (a.getStops() <= 0 || b.getStops() <= 0 || !Float.isFinite(done)) return null;
-        boolean transfer = track.getAtTransfer();
-        boolean second = !transfer && done > a.getStops();
-        float fraction = transfer ? 1f : second
-                ? (done - a.getStops()) / b.getStops() : done / a.getStops();
+    // doneStops is an inset drawing coordinate. It is never a source of telemetry.
+    private static final class Position {
+        final int active;
+        final double fraction;
+        final int overall;
+        Position(int active, double fraction, int overall) {
+            this.active = active;
+            this.fraction = fraction;
+            this.overall = overall;
+        }
+    }
+
+    private static Position position(AmapTransitCard.Trip trip, AmapTransitFocus.TrackSpec track) {
+        if (trip == null || trip.current == null || track == null) return null;
+        int index = 0, active = -1, currentStops = 0;
+        long total = 0, before = 0;
+        for (AmapTransitCard.Leg l : trip.navi) {
+            if (!l.rides()) continue;
+            if (index >= track.getSegments().size()) return null;
+            int stops = track.getSegments().get(index).getStops();
+            if (stops <= 0 || stops != (long) l.via.size() + 1) return null;
+            if (l == trip.current) {
+                active = index;
+                currentStops = stops;
+                before = total;
+            }
+            total += stops;
+            index++;
+        }
+        if (active < 0 || index != track.getSegments().size() || total <= 0) return null;
+        final double fraction;
+        if (track.getAtTransfer()) {
+            fraction = 1d;
+        } else if (trip.legPercent >= 0d && trip.legPercent <= 1d) {
+            fraction = trip.legPercent;
+        } else {
+            int remain = trip.rearObservedRemain;
+            if (remain < 0 || remain > currentStops) return null;
+            fraction = (currentStops - remain) / (double) currentStops;
+        }
+        int overall = (int) Math.round(100d * (before + fraction * currentStops) / total);
+        return new Position(active, fraction, overall);
+    }
+
+    // Keep noisy sub-percent GPS updates coalesced, but never suppress an actual
+    // endpoint or the transition between absent and measured position.
+    static String progressKey(AmapTransitCard.Trip trip, AmapTransitFocus.TrackSpec track) {
+        if (track == null) return "";
+        Position p = position(trip, track);
+        if (p == null) return "|r?";
+        int endpoint = p.fraction == 0d ? 0 : p.fraction == 1d ? 100 : -1;
+        return "|r" + p.active + ":" + p.overall + ":" + Math.round(100d * p.fraction) + ":" + endpoint;
+    }
+
+    private static JSONObject twoLegTrack(AmapTransitFocus.TrackSpec track, Position p) throws JSONException {
+        // Older templates treat any present track as measured and clamp its fraction.
+        // With unknown progress, keep the line names in header rather than inventing a position.
+        if (p == null || track.getSegments().size() != 2) return null;
         return new JSONObject()
-                .put("first", leg(a)).put("second", leg(b))
-                .put("active", second ? 1 : 0)
-                .put("transfer", transfer ? 1 : 0)
-                .put("basisPoints", Math.round(10000f * Math.max(0f, Math.min(1f, fraction))));
+                .put("first", leg(track.getSegments().get(0))).put("second", leg(track.getSegments().get(1)))
+                .put("active", p.active)
+                .put("transfer", track.getAtTransfer() ? 1 : 0)
+                .put("basisPoints", (int) Math.round(10000d * p.fraction));
     }
 
     private static String join(String separator, String... values) {
@@ -44,7 +95,8 @@ final class AmapTransitRear {
         return s.toString();
     }
 
-    static void attach(JSONObject param, AmapTransitCard.Card card, AmapTransitFocus.Model m) {
+    static void attach(JSONObject param, AmapTransitCard.Card card, AmapTransitFocus.Model m,
+                       AmapTransitCard.Trip trip) {
         if (m == null) return;
         try {
             String kind = card.kind;
@@ -74,18 +126,17 @@ final class AmapTransitRear {
             String eta = m.getEta();
             if (eta.matches("[0-9]{1,2}:[0-9]{2}")) eta += "到达";
             String route = "";
-            int progress = card.progress;
+            int progress = card.progress >= 0 && card.progress <= 100 ? card.progress : -1;
             AmapTransitFocus.TrackSpec track = m.getTrack();
+            Position position = position(trip, track);
             if (track != null) {
-                int count = 0;
                 StringBuilder names = new StringBuilder();
                 for (AmapTransitFocus.TrackSegment segment : track.getSegments()) {
                     if (names.length() > 0) names.append(" → ");
-                    names.append(segment.getShortName());
-                    count += segment.getStops();
+                    names.append(label(segment));
                 }
                 route = names.toString();
-                if (count > 0) progress = Math.round(100f * track.getDoneStops() / count);
+                if (position != null) progress = position.overall;
             }
             String prefix = m.getPrefix();
             if ("walk_navi".equals(kind) && prefix.isEmpty()) prefix = m.getPillLeftText();
@@ -108,7 +159,7 @@ final class AmapTransitRear {
                     .put("nextWarn", cd != null && cd.getWarn1() ? "1" : "0")
                     .put("progress", Integer.toString(Math.max(-1, Math.min(progress, 100))));
             param.put("htiRear", rear);
-            JSONObject segments = twoLegTrack(track);
+            JSONObject segments = twoLegTrack(track, position);
             if (segments != null) rear.put("track", segments);
         } catch (JSONException | RuntimeException ignored) {
             // The original capsule, RemoteViews and template must remain usable on their own.

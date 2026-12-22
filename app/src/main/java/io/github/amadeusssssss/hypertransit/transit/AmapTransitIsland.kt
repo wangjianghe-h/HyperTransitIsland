@@ -440,7 +440,7 @@ internal object AmapTransitIsland {
         // A new milestone floats once and may alert; the same one reposted stays quiet.
         val milestone = c.status + "|" + c.kind != lastStatus
         // Visual-state fingerprint dedup: skip redundant Bitmap draws & Binder IPC on GPS jitter.
-        val fp = model?.fingerprint()
+        val fp = model?.let { it.fingerprint() + AmapTransitRear.progressKey(trip, it.track) }
             ?: "${c.kind}|${c.status}|$title|$content|$lineRow|${c.progress}|${trip.current?.remain}"
         if (posted && !milestone && fp == lastFingerprint) return
         lastStatus = c.status + "|" + c.kind
@@ -694,7 +694,7 @@ internal object AmapTransitIsland {
                 .put("picMiddle", PIC_PIN)
                 .put("picEnd", PIC_FLAG))
         }
-        AmapTransitRear.attach(o, c, model)
+        AmapTransitRear.attach(o, c, model, trip)
         return o
     }
 

@@ -366,6 +366,8 @@ final class AmapTransitCard {
         int groupRemainTime = -1;
         /** 高德's own share of the current leg ridden, 0..1, or -1 (not part of the bean). */
         double legPercent = -1;
+        /** Internal rear-only telemetry; the front remain field may be a plan default. */
+        int rearObservedRemain = -1;
         /** The legs SceneService recognises, in order (g.a). */
         final List<Leg> navi = new ArrayList<>();
         /** The one marked current (g.b), or null. */
@@ -400,6 +402,11 @@ final class AmapTransitCard {
             t.groupRemainDist = o.optInt("groupRemainDist", -1);
             t.groupRemainTime = o.optInt("groupRemainTime", -1);
             t.legPercent = o.optDouble("legPercent", -1);
+            Object rawCount = o.opt("rearObservedRemain");
+            if (rawCount instanceof Number) {
+                double n = ((Number) rawCount).doubleValue();
+                if (n >= 0 && n <= Integer.MAX_VALUE && n == Math.rint(n)) t.rearObservedRemain = (int) n;
+            }
             JSONObject walk = o.optJSONObject("walkNavi");
             if (walk != null) t.walkNavi = WalkNavi.of(walk);
             JSONArray navi = o.optJSONArray("naviInfo");

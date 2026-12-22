@@ -41,6 +41,8 @@ internal object AmapTransitEntity {
         val curStop: String,
         /** The next arrivals at the boarding stop, ColorOS's GaoDePtRealtimeItem shape. */
         val arrivals: JSONArray,
+        /** A corroborated count, never a plan placeholder or visual default. */
+        val rearObservedRemain: Int = -1,
     )
 
     /**
@@ -198,6 +200,7 @@ internal object AmapTransitEntity {
             .put("arrived", status == AmapTransitCard.ARRIVE_FINAL_DESTINATION)
             .put("isPublic", true)
             .put("legPercent", live?.percent ?: -1.0)
+            .put("rearObservedRemain", live?.rearObservedRemain ?: -1)
         card?.let {
             if (it.has("gpsSignalStatus")) o.put("gpsSignalStatus", it.optInt("gpsSignalStatus"))
             val remainMsg = it.optString("remainMessage").trim()
