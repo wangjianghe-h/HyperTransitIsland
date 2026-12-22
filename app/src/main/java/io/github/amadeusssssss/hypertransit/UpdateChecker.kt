@@ -42,7 +42,9 @@ object UpdateChecker {
 
     internal fun isNewerVersion(remote: String, current: String): Boolean {
         val rClean = remote.trim().removePrefix("v").removePrefix("V")
+        // The rear build number is local metadata, not an upstream prerelease.
         val cClean = current.trim().removePrefix("v").removePrefix("V")
+            .replace(Regex("-rear[.][0-9]+$"), "")
         val (rCore, rPre) = rClean.split('-', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val (cCore, cPre) = cClean.split('-', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val rParts = rCore.split('.').map { it.toIntOrNull() ?: 0 }

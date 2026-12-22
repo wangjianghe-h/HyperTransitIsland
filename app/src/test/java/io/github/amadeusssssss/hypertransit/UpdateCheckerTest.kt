@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateCheckerTest {
+    @Test
+    fun rearBuildTracksItsUpstreamVersion() {
+        assertFalse(UpdateChecker.isNewerVersion("v0.1.4", "0.1.4-rear.1"))
+        assertTrue(UpdateChecker.isNewerVersion("v0.1.5", "0.1.4-rear.1"))
+        assertTrue(UpdateChecker.isNewerVersion("v0.1.4", "0.1.4-beta-rear.2"))
+        assertTrue(UpdateChecker.isNewerVersion("v0.1.4", "0.1.4-rear.preview"))
+    }
+
 
     @Test
     fun `isNewerVersion compares semantic versions with optional v prefix and prerelease`() {
