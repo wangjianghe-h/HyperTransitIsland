@@ -175,6 +175,8 @@ final class AmapTransitCard {
         String lineText = "";
         /** Null when 高德 did not say, as the bean's Integer is. */
         Integer remain;
+        /** True for a complete stop list from a matching plan, not a synthetic capsule list. */
+        boolean rearStopsKnown;
         boolean current;
         String onName = "";
         double onLat = Double.NaN;
@@ -216,6 +218,7 @@ final class AmapTransitCard {
             if (o.has("remainStations") && !o.isNull("remainStations")) {
                 l.remain = o.optInt("remainStations");
             }
+            l.rearStopsKnown = o.optBoolean("rearStopsKnown", false);
             l.current = o.optBoolean("isCurrent", false);
             l.walkLength = o.optString("walkingOrRideLength");
             l.walkDuration = o.optString("walkingOrRideDuration");

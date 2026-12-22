@@ -45,6 +45,30 @@ internal object AmapTransitEntity {
         val rearObservedRemain: Int = -1,
     )
 
+    /** Read a whole, non-negative stop count without org.json's decimal truncation. */
+    private fun rawCount(o: JSONObject?, key: String): Int? {
+        val value = o?.opt(key) ?: return null
+        val n = when (value) {
+            is Number -> try { java.math.BigDecimal(value.toString()).intValueExact() }
+                         catch (_: ArithmeticException) { return null }
+                         catch (_: NumberFormatException) { return null }
+            is String -> {
+                if (value.isEmpty() || value.any { it !in '0'..'9' }) return null
+                value.toIntOrNull() ?: return null
+            }
+            else -> return null
+        }
+        return n.takeIf { it >= 0 }
+    }
+
+    internal fun rearObservedRemain(resolved: Int, believed: Boolean, location: JSONObject?,
+                                   reminder: JSONObject?, said: Int, named: Int): Int {
+        if (!believed || resolved < 0) return -1
+        return if (resolved == rawCount(location, "remainStations") ||
+            resolved == rawCount(reminder, "remainStopNum") ||
+            (said > 0 && resolved == said) || (named > 0 && resolved == named)) resolved else -1
+    }
+
     /**
      * For a trip without a plan that fits: the stops the leg has been seen at so far, in order,
      * and how many it has in all as far as is known (0 when not).
@@ -397,6 +421,7 @@ internal object AmapTransitEntity {
             .put("lineTextColor", text.ifEmpty { "#FFFFFF" })
             .put("busId", seg.optString("busid").trim())
             .put("remainStations", via.length() + 1)
+            .put("rearStopsKnown", list != null && via.length() == list.length())
             .put("busTimeTag", seg.optString("bus_time_tag").trim())
             .put("busServiceDesc", seg.optString("bus_des").trim())
             .put("busWaitTime", seg.optString("busWaitTime").trim())

@@ -25,7 +25,9 @@ final class AmapTransitRear {
         final int active;
         final double fraction;
         final int overall;
-        Position(int active, double fraction, int overall) {
+        final boolean knownWeights;
+        Position(int active, double fraction, int overall, boolean knownWeights) {
+            this.knownWeights = knownWeights;
             this.active = active;
             this.fraction = fraction;
             this.overall = overall;
@@ -36,11 +38,13 @@ final class AmapTransitRear {
         if (trip == null || trip.current == null || track == null) return null;
         int index = 0, active = -1, currentStops = 0;
         long total = 0, before = 0;
+        boolean knownWeights = true;
         for (AmapTransitCard.Leg l : trip.navi) {
             if (!l.rides()) continue;
             if (index >= track.getSegments().size()) return null;
             int stops = track.getSegments().get(index).getStops();
             if (stops <= 0 || stops != (long) l.via.size() + 1) return null;
+            knownWeights &= l.rearStopsKnown;
             if (l == trip.current) {
                 active = index;
                 currentStops = stops;
@@ -57,11 +61,16 @@ final class AmapTransitRear {
             fraction = trip.legPercent;
         } else {
             int remain = trip.rearObservedRemain;
-            if (remain < 0 || remain > currentStops) return null;
+            if (!trip.current.rearStopsKnown || remain < 0 || remain > currentStops) return null;
             fraction = (currentStops - remain) / (double) currentStops;
         }
-        int overall = (int) Math.round(100d * (before + fraction * currentStops) / total);
-        return new Position(active, fraction, overall);
+        // Relative weights of unplanned rides are unknown. Only the itinerary endpoints
+        // are exact independent of weights; for one ride the leg ratio is the whole ratio.
+        int overall = knownWeights ? (int) Math.round(100d * (before + fraction * currentStops) / total)
+                : index == 1 ? (int) Math.round(100d * fraction)
+                : active == 0 && fraction == 0d ? 0
+                : active == index - 1 && fraction == 1d ? 100 : -1;
+        return new Position(active, fraction, overall, knownWeights);
     }
 
     // Keep noisy sub-percent GPS updates coalesced, but never suppress an actual
@@ -69,7 +78,7 @@ final class AmapTransitRear {
     static String progressKey(AmapTransitCard.Trip trip, AmapTransitFocus.TrackSpec track) {
         if (track == null) return "";
         Position p = position(trip, track);
-        if (p == null) return "|r?";
+        if (p == null || p.overall < 0) return "|r?";
         int endpoint = p.fraction == 0d ? 0 : p.fraction == 1d ? 100 : -1;
         return "|r" + p.active + ":" + p.overall + ":" + Math.round(100d * p.fraction) + ":" + endpoint;
     }
@@ -77,7 +86,7 @@ final class AmapTransitRear {
     private static JSONObject twoLegTrack(AmapTransitFocus.TrackSpec track, Position p) throws JSONException {
         // Older templates treat any present track as measured and clamp its fraction.
         // With unknown progress, keep the line names in header rather than inventing a position.
-        if (p == null || track.getSegments().size() != 2) return null;
+        if (p == null || !p.knownWeights || track.getSegments().size() != 2) return null;
         return new JSONObject()
                 .put("first", leg(track.getSegments().get(0))).put("second", leg(track.getSegments().get(1)))
                 .put("active", p.active)
@@ -136,7 +145,7 @@ final class AmapTransitRear {
                     names.append(label(segment));
                 }
                 route = names.toString();
-                if (position != null) progress = position.overall;
+                if (position != null && position.overall >= 0) progress = position.overall;
             }
             String prefix = m.getPrefix();
             if ("walk_navi".equals(kind) && prefix.isEmpty()) prefix = m.getPillLeftText();

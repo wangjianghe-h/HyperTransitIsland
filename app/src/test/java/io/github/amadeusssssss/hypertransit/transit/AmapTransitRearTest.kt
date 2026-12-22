@@ -15,7 +15,7 @@ class AmapTransitRearTest {
     }
 
     private fun leg(stops: Int, type: String, name: String, current: Boolean) = JSONObject()
-        .put("transportType", type).put("lineName", name).put("isCurrent", current)
+        .put("transportType", type).put("lineName", name).put("isCurrent", current).put("rearStopsKnown", true)
         .put("lineBgColor", "#0065B3")
         .put("via_st_list", JSONArray().apply {
             repeat(stops - 1) { put(JSONObject().put("name", "中间站")) }
@@ -51,6 +51,57 @@ class AmapTransitRearTest {
         assertEquals("-1", render(build(AmapTransitEntity.Live(2, -1.0, "", JSONArray()))).first.getString("progress"))
         val live = AmapTransitEntity.Live(1, -1.0, "", JSONArray(), 1)
         assertEquals("50", render(build(live)).first.getString("progress"))
+    }
+
+    @Test fun rawCardOrReminderMustConfirmAWholeCount() {
+        val legs = JSONArray().put(leg(2, "1", "18路", true))
+        fun check(raw: Any, resolved: Int, fromCard: Boolean): String {
+            val source = JSONObject().put(if (fromCard) "remainStations" else "remainStopNum", raw)
+            val observed = AmapTransitEntity.rearObservedRemain(resolved, true,
+                source.takeIf { fromCard }, source.takeUnless { fromCard }, -1, -1)
+            return render(payload(legs, observed = observed)).first.getString("progress")
+        }
+        for (fromCard in listOf(true, false)) {
+            assertEquals("-1", check(0.7, 0, fromCard))
+            assertEquals("-1", check(1.6, 1, fromCard))
+            assertEquals("-1", check("0.7", 0, fromCard))
+            assertEquals("-1", check("", 0, fromCard))
+            assertEquals("-1", check(JSONObject.NULL, 0, fromCard))
+            assertEquals("-1", check(4294967296L, 0, fromCard))
+            assertEquals("100", check(0, 0, fromCard))
+            assertEquals("50", check("1", 1, fromCard))
+        }
+        assertEquals(-1, AmapTransitEntity.rearObservedRemain(0, false,
+            JSONObject().put("remainStations", 0), null, -1, -1))
+    }
+
+    @Test fun missingPlanIsNotAOneStopPlan() {
+        fun capsule(type: String, name: String) = JSONObject().put("capsuleType", type).put("text", name)
+        val one = JSONArray().put(capsule("1", "18路"))
+        val two = JSONArray().put(capsule("1", "18路")).put(capsule("2", "2号线"))
+        val wrongPlan = JSONObject().put("segmentlist", JSONArray()
+            .put(JSONObject().put("bustype", "1").put("bus_key_name", "其他线")))
+        fun d(caps: JSONArray, cur: Int, ratio: Double, plan: JSONObject? = null) =
+            render(AmapTransitEntity.build(plan, caps, null, cur, "3",
+                AmapTransitEntity.Live(1, ratio, "", JSONArray(), 1), null, "", "", "test")).first
+        assertEquals("50", d(one, 0, 0.5).getString("progress"))
+        assertEquals("-1", d(one, 0, -1.0).getString("progress"))
+        for (plan in listOf(null, wrongPlan)) {
+            val half = d(two, 0, 0.5, plan)
+            assertEquals("18路 → 2号线", half.getString("header"))
+            assertEquals("-1", half.getString("progress"))
+            assertFalse(half.has("track"))
+            assertEquals("0", d(two, 0, 0.0, plan).getString("progress"))
+            assertEquals("-1", d(two, 1, 0.0, plan).getString("progress"))
+            assertEquals("100", d(two, 1, 1.0, plan).getString("progress"))
+        }
+        // Genuinely one stop per leg: complete, empty intermediate lists from matching plans.
+        val plan = JSONObject().put("segmentlist", JSONArray()
+            .put(JSONObject().put("bustype", "1").put("bus_key_name", "18路").put("via_st_list", JSONArray()))
+            .put(JSONObject().put("bustype", "2").put("bus_key_name", "2号线").put("via_st_list", JSONArray())))
+        val half = d(two, 0, 0.5, plan)
+        assertEquals("25", half.getString("progress"))
+        assertEquals(5000, half.getJSONObject("track").getInt("basisPoints"))
     }
 
     @Test fun endpointsAndMissingTelemetryAreNotDrawingCoordinates() {

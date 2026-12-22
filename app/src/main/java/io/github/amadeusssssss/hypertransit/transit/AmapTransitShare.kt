@@ -678,9 +678,7 @@ internal object AmapTransitShare {
         milestones.observe(remain, total, cur, now)
         // resolveRemain also invents defaults for the front display. Only mark a count
         // as observed if the chosen value is corroborated by a signal for this ride.
-        val observed = if (believed && remain >= 0 &&
-            (remain == liveCount || remain == validSaid || remain == validNamed || remain == cardCount))
-            remain else -1
+        val observed = AmapTransitEntity.rearObservedRemain(remain, believed, loc, where, validSaid, validNamed)
         return AmapTransitEntity.Live(remain, pct, cur, arrivals(seg, bus, rtElapsedMs), observed)
     }
 
