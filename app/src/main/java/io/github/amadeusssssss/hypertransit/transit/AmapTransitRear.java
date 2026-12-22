@@ -7,6 +7,33 @@ import org.json.JSONObject;
 final class AmapTransitRear {
     private AmapTransitRear() {}
 
+    private static JSONObject leg(AmapTransitFocus.TrackSegment s) throws JSONException {
+        return new JSONObject()
+                .put("name", s.getShortName())
+                .put("stops", s.getStops())
+                .put("bus", s.isBus() ? 1 : 0)
+                .put("color", String.format(java.util.Locale.ROOT, "#%06X", s.getColor() & 0xffffff));
+    }
+
+    // Keep the original header and progress for older templates. Only the two-leg
+    // layout needs this extra data. Progress within the active leg is in basis points.
+    private static JSONObject twoLegTrack(AmapTransitFocus.TrackSpec track) throws JSONException {
+        if (track == null || track.getSegments().size() != 2) return null;
+        AmapTransitFocus.TrackSegment a = track.getSegments().get(0);
+        AmapTransitFocus.TrackSegment b = track.getSegments().get(1);
+        float done = track.getDoneStops();
+        if (a.getStops() <= 0 || b.getStops() <= 0 || !Float.isFinite(done)) return null;
+        boolean transfer = track.getAtTransfer();
+        boolean second = !transfer && done > a.getStops();
+        float fraction = transfer ? 1f : second
+                ? (done - a.getStops()) / b.getStops() : done / a.getStops();
+        return new JSONObject()
+                .put("first", leg(a)).put("second", leg(b))
+                .put("active", second ? 1 : 0)
+                .put("transfer", transfer ? 1 : 0)
+                .put("basisPoints", Math.round(10000f * Math.max(0f, Math.min(1f, fraction))));
+    }
+
     private static String join(String separator, String... values) {
         StringBuilder s = new StringBuilder();
         for (String value : values) {
@@ -81,6 +108,8 @@ final class AmapTransitRear {
                     .put("nextWarn", cd != null && cd.getWarn1() ? "1" : "0")
                     .put("progress", Integer.toString(Math.max(-1, Math.min(progress, 100))));
             param.put("htiRear", rear);
+            JSONObject segments = twoLegTrack(track);
+            if (segments != null) rear.put("track", segments);
         } catch (JSONException | RuntimeException ignored) {
             // The original capsule, RemoteViews and template must remain usable on their own.
         }

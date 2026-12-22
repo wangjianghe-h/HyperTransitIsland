@@ -13,6 +13,31 @@ class AmapTransitRearTest {
         return p.getJSONObject("htiRear")
     }
 
+    @Test fun preciseTransferTrack() {
+        val legs = listOf(AmapTransitFocus.TrackSegment("102路", 0xff246bff.toInt(), 6, true),
+            AmapTransitFocus.TrackSegment("2号线", 0xff0065b3.toInt(), 5, false))
+        fun route(done: Float, transfer: Boolean = false) =
+            details(if (transfer) "transfer" else "riding", AmapTransitFocus.Model(
+                track = AmapTransitFocus.TrackSpec(legs, done, transfer)))
+        val d = route(5.1f)
+        assertEquals("102路 → 2号线", d.getString("header"))
+        assertEquals("46", d.getString("progress"))
+        val track = d.getJSONObject("track")
+        assertEquals(8500, track.getInt("basisPoints"))
+        assertEquals(0, track.getInt("active"))
+        assertEquals(6, track.getJSONObject("first").getInt("stops"))
+        assertEquals(1, track.getJSONObject("first").getInt("bus"))
+        assertEquals(5, track.getJSONObject("second").getInt("stops"))
+        assertEquals("#0065B3", track.getJSONObject("second").getString("color"))
+        val junction = route(6f, true).getJSONObject("track")
+        assertEquals(1, junction.getInt("transfer"))
+        assertEquals(10000, junction.getInt("basisPoints"))
+        val after = route(10.4f).getJSONObject("track")
+        assertEquals(1, after.getInt("active"))
+        assertEquals(8800, after.getInt("basisPoints"))
+        assertEquals(10000, route(12f).getJSONObject("track").getInt("basisPoints"))
+    }
+
     @Test fun multiBus() {
         val d = details("waiting", AmapTransitFocus.Model(
             title = "南门站", eta = "10:15", iconBus = true, contentPre = "往花城",
@@ -45,6 +70,7 @@ class AmapTransitRearTest {
         assertEquals("步行至 8号线 东门站", d.getString("description"))
         assertEquals("左侧开门", d.getString("note"))
         assertEquals("50", d.getString("progress"))
+        assertFalse(d.has("track"))
         assertEquals("danger", details("off_route", AmapTransitFocus.Model(contentDanger = true)).getString("warning"))
     }
 }
