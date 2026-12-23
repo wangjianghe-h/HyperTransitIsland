@@ -578,7 +578,8 @@ internal object AmapTransitIsland {
         if (BuildConfig.REAR_EYE_DISPLAY_COMPAT) {
             RearEyeDisplayCompat.envelope(true, ctx.packageName, CHANNEL,
                 extras.getString(TransitContract.EXTRA_OWNER),
-                extras.containsKey(RearEyeDisplayCompat.EXTRA), param, display)?.let {
+                extras.containsKey(RearEyeDisplayCompat.EXTRA), param, display,
+                bindTargetForAB = BuildConfig.REAR_EYE_BIND_TARGET_FOR_AB)?.let {
                 extras.putString(RearEyeDisplayCompat.EXTRA, it)
             }
         }

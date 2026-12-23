@@ -25,6 +25,9 @@ android {
         // Personal rear-screen transport: off unless this specific build opts in.
         buildConfigField("boolean", "REAR_EYE_DISPLAY_COMPAT",
             (providers.gradleProperty("htiRearEyeDisplayCompat").orNull == "true").toString())
+        // Diagnostic A/B only: bind exactly the card ID validated in the user's host registration.
+        buildConfigField("boolean", "REAR_EYE_BIND_TARGET_FOR_AB",
+            (providers.gradleProperty("htiRearEyeBindTargetForAB").orNull == "true").toString())
         minSdk = 35
         targetSdk = 37
         versionCode = (findProperty("htVersionCode") as String?)?.toInt() ?: 6

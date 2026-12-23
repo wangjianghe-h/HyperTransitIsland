@@ -64,4 +64,24 @@ class RearEyeDisplayCompatTest {
         val outer = JSONObject().put("param_v2",malformed)
         assertEquals(host(outer,null),host(outer,body(wrap(malformed))))
     }
+
+    @Test fun explicitRouteOptInChangesExactlyOneRearMemberAndPreservesFocus() {
+        fun run(f: JSONObject, payload: String?, enabled: Boolean = true, existing: Boolean = false, bind: Boolean): JSONObject? {
+            return RearEyeDisplayCompat.envelope(enabled, TransitContract.PKG_AMAP, TransitContract.CHANNEL_ID,
+                TransitContract.OWNER_VALUE, existing, f, payload, bind)?.let { JSONObject(it).getJSONObject("rear_param_v1") }
+        }
+        for (display in listOf(null, JSONObject().put("v",1).put("title","synthetic").toString())) {
+            val f = focus().put("show_time_tip",false).put("enableFloat",true)
+            val before=f.toString()
+            val a = requireNotNull(run(f,display,bind=false)); val b = requireNotNull(run(f,display,bind=true))
+            assertFalse(a.has("business"))
+            assertEquals("hyper_transit_island", b.remove("business"))
+            assertEquals(a.toString(), b.toString())
+            assertEquals(before,f.toString())
+            assertNull(run(f,display,enabled=false,bind=true))
+            assertNull(run(f,display,existing=true,bind=true))
+            assertNull(run(focus().put("business","other"), display,bind=true))
+            assertNull(run(focus().put("scene","wrong_scene"), display,bind=true))
+        }
+    }
 }
