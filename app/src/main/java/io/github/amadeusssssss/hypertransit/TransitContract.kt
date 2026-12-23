@@ -20,6 +20,7 @@ object TransitContract {
 
     const val EXTRA_OWNER = "ht_transit_owner"
     const val OWNER_VALUE = "hypertransit"
+    const val EXTRA_DISPLAY = "ht_transit_display"
     const val EXTRA_WALK = "ht_transit_walk"
 
     const val PREFS_NAME = "transit_prefs"
