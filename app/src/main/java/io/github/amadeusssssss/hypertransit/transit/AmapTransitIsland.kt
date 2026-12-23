@@ -1,4 +1,5 @@
 package io.github.amadeusssssss.hypertransit.transit
+import io.github.amadeusssssss.hypertransit.BuildConfig
 import io.github.amadeusssssss.hypertransit.TransitContract
 import io.github.amadeusssssss.hypertransit.Xp
 import android.app.Notification
@@ -572,6 +573,15 @@ internal object AmapTransitIsland {
                 .onFailure { Xp.log(TAG + "custom focus card skipped: $it") }
         }
         extras.putString(TransitContract.EXTRA_OWNER, TransitContract.OWNER_VALUE)
+        val display = AmapTransitDisplay.encode(c.kind, model, param)
+        display?.let { extras.putString(TransitContract.EXTRA_DISPLAY, it) }
+        if (BuildConfig.REAR_EYE_DISPLAY_COMPAT) {
+            RearEyeDisplayCompat.envelope(true, ctx.packageName, CHANNEL,
+                extras.getString(TransitContract.EXTRA_OWNER),
+                extras.containsKey(RearEyeDisplayCompat.EXTRA), param, display)?.let {
+                extras.putString(RearEyeDisplayCompat.EXTRA, it)
+            }
+        }
         val small = ctx.resources.getIdentifier("notification_amap", "drawable", ctx.packageName)
             .takeIf { it != 0 } ?: ctx.applicationInfo.icon
         val n = Notification.Builder(ctx, CHANNEL)

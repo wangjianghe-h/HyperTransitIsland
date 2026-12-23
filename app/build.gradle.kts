@@ -22,6 +22,9 @@ android {
 
     defaultConfig {
         applicationId = "io.github.amadeusssssss.hypertransit"
+        // Personal rear-screen transport: off unless this specific build opts in.
+        buildConfigField("boolean", "REAR_EYE_DISPLAY_COMPAT",
+            (providers.gradleProperty("htiRearEyeDisplayCompat").orNull == "true").toString())
         minSdk = 35
         targetSdk = 37
         versionCode = (findProperty("htVersionCode") as String?)?.toInt() ?: 6
